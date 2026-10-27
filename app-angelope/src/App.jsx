@@ -3,9 +3,12 @@ import { db, ready } from "./firebase";
 import {
   collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp,
 } from "firebase/firestore";
-import { eur, settle, uid, today, num } from "./lib";
+import { eur, settle, uid, today, num, withTimeout } from "./lib";
 
-const log = (e) => console.error(e);
+const log = (e) => {
+  console.error(e);
+  window.dispatchEvent(new CustomEvent("apperr", { detail: e }));
+};
 
 function useCol(path) {
   const key = path ? path.join("/") : "";
@@ -40,7 +43,7 @@ const cleanCode = (v) => v.toLowerCase().replace(/[^a-z0-9_-]/g, "");
 /* ---------- Entrada ---------- */
 function Login({ onDone }) {
   const [code, setCode] = useState(localStorage.getItem("code") || "");
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(localStorage.getItem("code") ? 1 : 0);
   const [name, setName] = useState("");
   const members = useCol(step ? ["groups", code, "members"] : null);
 
@@ -52,8 +55,12 @@ function Login({ onDone }) {
   const add = async () => {
     const n = name.trim();
     if (!n) return;
-    const r = await addDoc(collection(db, "groups", code, "members"), { name: n });
-    pick(r.id);
+    try {
+      const r = await withTimeout(addDoc(collection(db, "groups", code, "members"), { name: n }));
+      pick(r.id);
+    } catch (e) {
+      log(e);
+    }
   };
 
   if (!step)
@@ -91,7 +98,10 @@ function Login({ onDone }) {
 
 /* ---------- Inicio ---------- */
 function Home({ base, members, go, me, logout }) {
-  const evs = [...useCol([...base, "events"])].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  const made = (e) => e.createdAt?.toMillis?.() ?? Date.now();
+  const evs = [...useCol([...base, "events"])].sort(
+    (a, b) => (b.status === "open") - (a.status === "open") || (b.date || "").localeCompare(a.date || "") || made(b) - made(a)
+  );
   const mine = members.find((m) => m.id === me)?.name;
   return (
     <div className="page">
@@ -146,7 +156,7 @@ function NewEvent({ base, members, me, go }) {
     if (!title.trim() || !s) return;
     const r = await addDoc(collection(db, ...base, "events"), {
       title: title.trim(), date, societyId: s.id, societyName: s.name,
-      products: s.products || [], attendees: sel, adminId: me,
+      products: s.products || [], categories: s.categories || [], attendees: sel, adminId: me,
       status: "open", invoiceTotal: 0, createdAt: serverTimestamp(),
     });
     go({ n: "ev", id: r.id });
@@ -194,24 +204,45 @@ function Societies({ base, go }) {
   const socs = useCol([...base, "societies"]);
   const [name, setName] = useState("");
   const [open, setOpen] = useState(null);
+  const [cn, setCn] = useState("");
   const [pn, setPn] = useState("");
   const [pp, setPp] = useState("");
+  const [pcat, setPcat] = useState("");
   const s = socs.find((x) => x.id === open);
+  const cats = s?.categories || [];
+  const prods = s?.products || [];
+  const cat = cats.some((c) => c.id === pcat) ? pcat : cats[0]?.id || "";
+  const ref = () => doc(db, ...base, "societies", open);
+  const catOf = (p) => (cats.some((c) => c.id === p.categoryId) ? p.categoryId : "");
 
   const addSoc = async () => {
     const n = name.trim();
     if (!n) return;
-    const r = await addDoc(collection(db, ...base, "societies"), { name: n, products: [] });
+    const r = await addDoc(collection(db, ...base, "societies"), { name: n, categories: [], products: [] });
     setName("");
     setOpen(r.id);
   };
-  const save = (ps) => updateDoc(doc(db, ...base, "societies", open), { products: ps });
+  const addCat = () => {
+    const n = cn.trim();
+    if (!n) return;
+    updateDoc(ref(), { categories: [...cats, { id: uid(), name: n }] });
+    setCn("");
+  };
+  const delCat = (c) => {
+    if (!window.confirm("¿Quitar la categoría «" + c.name + "»? Sus productos pasarán a «Sin categoría».")) return;
+    updateDoc(ref(), {
+      categories: cats.filter((x) => x.id !== c.id),
+      products: prods.map((p) => (p.categoryId === c.id ? { ...p, categoryId: "" } : p)),
+    });
+  };
   const addProd = () => {
     const p = num(pp);
     if (!pn.trim() || Number.isNaN(p)) return;
-    save([...(s.products || []), { id: uid(), name: pn.trim(), price: p }]);
+    updateDoc(ref(), { products: [...prods, { id: uid(), name: pn.trim(), price: p, categoryId: cat }] });
     setPn(""); setPp("");
   };
+  const delProd = (id) => updateDoc(ref(), { products: prods.filter((x) => x.id !== id) });
+  const groups = [...cats, ...(prods.some((p) => catOf(p) === "") ? [{ id: "", name: "Sin categoría" }] : [])];
 
   return (
     <div className="page">
@@ -237,15 +268,44 @@ function Societies({ base, go }) {
       )}
       {s && (
         <>
-          <p className="muted small">Los cambios de precio solo afectan a los eventos nuevos.</p>
-          <div className="list">
-            {(s.products || []).map((p) => (
-              <div key={p.id} className="row">
-                <span><b>{p.name}</b> <span className="muted">{eur(p.price)}</span></span>
-                <button className="link danger" onClick={() => save(s.products.filter((x) => x.id !== p.id))}>Quitar</button>
-              </div>
+          <p className="muted small">Los cambios solo afectan a los eventos nuevos.</p>
+          <h2>Categorías</h2>
+          <div className="cats">
+            {cats.map((c) => (
+              <span key={c.id} className="cat static">
+                {c.name}
+                <button className="x" onClick={() => delCat(c)} aria-label={"Quitar " + c.name}>×</button>
+              </span>
             ))}
           </div>
+          {cats.length === 0 && <p className="muted small">Ejemplos: Refrescos, Licores, Vinos, Cocina, Conservas.</p>}
+          <div className="inline">
+            <input value={cn} onChange={(e) => setCn(e.target.value)} placeholder="Nueva categoría" />
+            <button className="btn" onClick={addCat}>Añadir</button>
+          </div>
+
+          <h2>Productos</h2>
+          {groups.map((g) => (
+            <div key={g.id || "none"}>
+              <h3>{g.name}</h3>
+              <div className="list">
+                {prods.filter((p) => catOf(p) === g.id).map((p) => (
+                  <div key={p.id} className="row">
+                    <span><b>{p.name}</b> <span className="muted">{eur(p.price)}</span></span>
+                    <button className="link danger" onClick={() => delProd(p.id)}>Quitar</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+          {prods.length === 0 && <p className="muted small">Aún no hay productos.</p>}
+
+          <h2>Añadir producto</h2>
+          {cats.length > 0 && (
+            <select value={cat} onChange={(e) => setPcat(e.target.value)}>
+              {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          )}
           <div className="inline">
             <input value={pn} onChange={(e) => setPn(e.target.value)} placeholder="Producto" />
             <input className="price" inputMode="decimal" value={pp} onChange={(e) => setPp(e.target.value)} placeholder="€" />
@@ -260,8 +320,20 @@ function Societies({ base, go }) {
 /* ---------- Evento ---------- */
 function Mine({ ev, cons, members, me, closed, path }) {
   const [who, setWho] = useState(me);
+  const [cat, setCat] = useState(null);
   const mine = cons.filter((c) => c.memberId === who);
   const total = mine.reduce((s, c) => s + c.unitPrice, 0);
+  const cs = ev.categories || [];
+  const prods = ev.products || [];
+  const pcOf = (p) => (cs.some((c) => c.id === p.categoryId) ? p.categoryId : "");
+  const cats = prods.some((p) => pcOf(p) === "") ? [...cs, { id: "", name: "Otros" }] : cs;
+  const sel = cats.some((c) => c.id === cat) ? cat : cats[0]?.id;
+  const shown = prods.filter((p) => pcOf(p) === sel);
+  const countIn = (id) =>
+    mine.filter((c) => {
+      const p = prods.find((x) => x.id === c.productId);
+      return p && pcOf(p) === id;
+    }).length;
   const add = (p) =>
     addDoc(collection(db, ...path, "consumptions"), {
       memberId: who, productId: p.id, productName: p.name, unitPrice: p.price, by: me, createdAt: Date.now(),
@@ -277,11 +349,21 @@ function Mine({ ev, cons, members, me, closed, path }) {
         {members.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === me ? " (yo)" : ""}</option>)}
       </select>
       <div className="total">{eur(total)}</div>
-      {(ev.products || []).length === 0 && (
+      {prods.length === 0 && (
         <p className="muted">Esta sociedad no tiene productos. Añádelos en «Sociedades y precios» y crea el evento de nuevo.</p>
       )}
+      <div className="cats">
+        {cats.map((c) => {
+          const n = countIn(c.id);
+          return (
+            <button key={c.id || "otros"} className={"cat " + (sel === c.id ? "on" : "")} onClick={() => setCat(c.id)}>
+              {c.name}{n > 0 && <span className="badge">{n}</span>}
+            </button>
+          );
+        })}
+      </div>
       <div className="list">
-        {(ev.products || []).map((p) => {
+        {shown.map((p) => {
           const n = mine.filter((c) => c.productId === p.id).length;
           return (
             <div key={p.id} className="row prod">
@@ -295,6 +377,15 @@ function Mine({ ev, cons, members, me, closed, path }) {
           );
         })}
       </div>
+      {mine.length > 0 && (
+        <>
+          <h2>Lo apuntado</h2>
+          <p className="muted small">
+            {prods.filter((p) => mine.some((c) => c.productId === p.id))
+              .map((p) => mine.filter((c) => c.productId === p.id).length + " × " + p.name).join(" · ")}
+          </p>
+        </>
+      )}
     </>
   );
 }
@@ -447,7 +538,7 @@ function EventView({ base, id, me, members, go }) {
 }
 
 /* ---------- Raiz ---------- */
-export default function App() {
+function Inner() {
   const [ok, setOk] = useState(false);
   const [err, setErr] = useState("");
   const [code, setCode] = useState(localStorage.getItem("code") || "");
@@ -470,4 +561,27 @@ export default function App() {
   if (view.n === "soc") return <Societies base={base} go={setView} />;
   if (view.n === "ev") return <EventView base={base} id={view.id} me={me} members={members} go={setView} />;
   return <Home base={base} members={members} go={setView} me={me} logout={logout} />;
+}
+
+/* ---------- Aviso de errores (nada falla en silencio) ---------- */
+export default function App() {
+  const [fail, setFail] = useState("");
+  useEffect(() => {
+    const show = (e) => {
+      const x = e.detail || e.reason || e;
+      setFail((x.code ? x.code + ": " : "") + (x.message || String(x)));
+    };
+    window.addEventListener("apperr", show);
+    window.addEventListener("unhandledrejection", show);
+    return () => {
+      window.removeEventListener("apperr", show);
+      window.removeEventListener("unhandledrejection", show);
+    };
+  }, []);
+  return (
+    <>
+      {fail && <div className="errbar" onClick={() => setFail("")}>{fail} <u>Cerrar</u></div>}
+      <Inner />
+    </>
+  );
 }

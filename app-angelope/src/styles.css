@@ -95,3 +95,13 @@ input:focus, select:focus, button:focus-visible { outline: 3px solid var(--amber
 .bar button.on { background: var(--wine); color: #fff; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+.errbar { position: fixed; top: 0; left: 0; right: 0; z-index: 10; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; background: var(--warn); color: #fff; font-size: 0.9rem; cursor: pointer; }
+
+h3 { font-size: 0.95rem; margin: 16px 0 0; color: var(--muted); font-weight: 600; }
+.cats { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+.cat { font: inherit; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 99px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+.cat.on { background: var(--wine); border-color: var(--wine); color: #fff; }
+.cat.static { cursor: default; padding: 6px 8px 6px 14px; }
+.badge { min-width: 22px; padding: 1px 7px; border-radius: 99px; background: var(--amber); color: #3a2a05; font-size: 0.8rem; font-weight: 700; text-align: center; }
+.cat .x { border: 0; background: var(--line); color: var(--ink); width: 26px; height: 26px; border-radius: 50%; font-size: 1.1rem; line-height: 1; cursor: pointer; }

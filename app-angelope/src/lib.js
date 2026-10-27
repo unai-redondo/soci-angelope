@@ -28,3 +28,12 @@ export function settle(ev, cons, exps) {
     .sort((a, b) => b.total - a.total);
   return { rows, diff, noted };
 }
+
+// Si Firestore no responde, falla en vez de quedarse esperando en silencio.
+export const withTimeout = (p, ms = 8000) =>
+  Promise.race([
+    p,
+    new Promise((_, rej) =>
+      setTimeout(() => rej(new Error("Firestore no responde (tiempo agotado). Revisa que la base de datos exista en la consola de Firebase.")), ms)
+    ),
+  ]);

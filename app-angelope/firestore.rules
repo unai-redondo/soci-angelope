@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Todo cuelga de groups/{codigo}. El codigo del grupo actua como llave:
+    // no se puede listar /groups, solo entrar a un codigo que ya conoces.
+    match /groups/{code}/{document=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}

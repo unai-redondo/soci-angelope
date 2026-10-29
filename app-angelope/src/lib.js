@@ -47,7 +47,10 @@ export function fileToThumb(file, size = 128) {
       const c = document.createElement("canvas");
       c.width = c.height = size;
       const m = Math.min(img.width, img.height);
-      c.getContext("2d").drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, size, size);
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, size, size);
       URL.revokeObjectURL(url);
       res(c.toDataURL("image/jpeg", 0.72));
     };

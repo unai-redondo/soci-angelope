@@ -39,6 +39,7 @@ function useDoc(path) {
   return d;
 }
 
+const byName = (a, b) => (a.name || "").localeCompare(b.name || "", "es", { sensitivity: "base" });
 const cleanCode = (v) => v.toLowerCase().replace(/[^a-z0-9_-]/g, "");
 
 function usePhotos(base, socId) {
@@ -76,7 +77,7 @@ function Login({ onDone }) {
   const [code, setCode] = useState(localStorage.getItem("code") || "");
   const [step, setStep] = useState(localStorage.getItem("code") ? 1 : 0);
   const [name, setName] = useState("");
-  const members = useCol(step ? ["groups", code, "members"] : null);
+  const members = [...useCol(step ? ["groups", code, "members"] : null)].sort(byName);
 
   const pick = (id) => {
     localStorage.setItem("code", code);
@@ -353,6 +354,7 @@ function Societies({ base, go }) {
       )}
       {s && (
         <>
+
           <div className="h2row">
             <h2>Categorías</h2>
             {cats.length > 0 && (
@@ -679,7 +681,7 @@ function Inner() {
   }, []);
 
   const base = ["groups", code || "-"];
-  const members = useCol(code && me ? [...base, "members"] : null);
+  const members = [...useCol(code && me ? [...base, "members"] : null)].sort(byName);
 
   if (err) return <p className="center">No se pudo conectar: {err}</p>;
   if (!ok) return <p className="center">Cargando…</p>;

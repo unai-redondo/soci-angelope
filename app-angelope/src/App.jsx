@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { db, ready } from "./firebase";
 import {
-  collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp,
+  collection, doc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp,
 } from "firebase/firestore";
-import { eur, settle, uid, today, num, withTimeout } from "./lib";
+import { eur, settle, uid, today, num, withTimeout, fileToThumb, moveTo } from "./lib";
 
 const log = (e) => {
   console.error(e);
@@ -14,6 +14,7 @@ function useCol(path) {
   const key = path ? path.join("/") : "";
   const [d, setD] = useState([]);
   useEffect(() => {
+    setD([]);
     if (!path) return;
     return onSnapshot(
       collection(db, ...path),
@@ -39,6 +40,36 @@ function useDoc(path) {
 }
 
 const cleanCode = (v) => v.toLowerCase().replace(/[^a-z0-9_-]/g, "");
+
+function usePhotos(base, socId) {
+  const list = useCol(socId ? [...base, "societies", socId, "photos"] : null);
+  const m = {};
+  list.forEach((x) => (m[x.id] = x.img));
+  return m;
+}
+
+function Thumb({ src, name }) {
+  return src
+    ? <img className="thumb" src={src} alt="" />
+    : <span className="thumb ph">{(name || "?").trim().charAt(0).toUpperCase()}</span>;
+}
+
+function PhotoPick({ img, onPick }) {
+  return (
+    <label className="photo">
+      {img ? <img src={img} alt="" /> : <span>+ Foto</span>}
+      <input
+        type="file" accept="image/*" hidden
+        onChange={async (e) => {
+          const f = e.target.files[0];
+          e.target.value = "";
+          if (!f) return;
+          try { onPick(await fileToThumb(f)); } catch (x) { log(x); }
+        }}
+      />
+    </label>
+  );
+}
 
 /* ---------- Entrada ---------- */
 function Login({ onDone }) {
@@ -207,13 +238,49 @@ function Societies({ base, go }) {
   const [cn, setCn] = useState("");
   const [pn, setPn] = useState("");
   const [pp, setPp] = useState("");
+  const [pimg, setPimg] = useState(undefined);
   const [pcat, setPcat] = useState("");
+  const [ed, setEd] = useState(null);
+  const [catEdit, setCatEdit] = useState(false);
+  const [drag, setDrag] = useState(null);
+  const [lp, setLp] = useState(null);
+  const lpRef = useRef(null);
   const s = socs.find((x) => x.id === open);
+  const photos = usePhotos(base, open);
   const cats = s?.categories || [];
   const prods = s?.products || [];
+  const view = lp || prods;
   const cat = cats.some((c) => c.id === pcat) ? pcat : cats[0]?.id || "";
   const ref = () => doc(db, ...base, "societies", open);
+  const photoRef = (id) => doc(db, ...base, "societies", open, "photos", id);
   const catOf = (p) => (cats.some((c) => c.id === p.categoryId) ? p.categoryId : "");
+  const edImg = ed ? (ed.img === undefined ? photos[ed.id] : ed.img) : null;
+
+  // Arrastrar para reordenar (dentro de la misma categoria)
+  useEffect(() => {
+    if (!drag) return;
+    const move = (e) => {
+      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-pid]");
+      if (!el || el.dataset.pid === drag.id || el.dataset.cat !== drag.cat) return;
+      const next = moveTo(lpRef.current, drag.id, el.dataset.pid);
+      if (next !== lpRef.current) { lpRef.current = next; setLp(next); }
+    };
+    const up = async () => {
+      const fin = lpRef.current;
+      setDrag(null);
+      try { if (fin !== prods) await updateDoc(ref(), { products: fin }); } catch (e) { log(e); }
+      lpRef.current = null;
+      setLp(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, [drag]);
 
   const addSoc = async () => {
     const n = name.trim();
@@ -235,13 +302,31 @@ function Societies({ base, go }) {
       products: prods.map((p) => (p.categoryId === c.id ? { ...p, categoryId: "" } : p)),
     });
   };
-  const addProd = () => {
+  const addProd = async () => {
     const p = num(pp);
     if (!pn.trim() || Number.isNaN(p)) return;
-    updateDoc(ref(), { products: [...prods, { id: uid(), name: pn.trim(), price: p, categoryId: cat }] });
-    setPn(""); setPp("");
+    const id = uid();
+    await updateDoc(ref(), { products: [...prods, { id, name: pn.trim(), price: p, categoryId: cat }] });
+    if (pimg) await setDoc(photoRef(id), { img: pimg });
+    setPn(""); setPp(""); setPimg(undefined);
   };
-  const delProd = (id) => updateDoc(ref(), { products: prods.filter((x) => x.id !== id) });
+  const startEdit = (p) => setEd({ id: p.id, name: p.name, price: String(p.price).replace(".", ","), cat: catOf(p), img: undefined });
+  const saveEd = async () => {
+    const pr = num(ed.price);
+    if (!ed.name.trim() || Number.isNaN(pr)) return;
+    await updateDoc(ref(), {
+      products: prods.map((p) => (p.id === ed.id ? { ...p, name: ed.name.trim(), price: pr, categoryId: ed.cat } : p)),
+    });
+    if (ed.img) await setDoc(photoRef(ed.id), { img: ed.img });
+    if (ed.img === null) await deleteDoc(photoRef(ed.id));
+    setEd(null);
+  };
+  const delProd = async (p) => {
+    if (!window.confirm("¿Eliminar «" + p.name + "»?")) return;
+    await updateDoc(ref(), { products: prods.filter((x) => x.id !== p.id) });
+    await deleteDoc(photoRef(p.id));
+    setEd(null);
+  };
   const groups = [...cats, ...(prods.some((p) => catOf(p) === "") ? [{ id: "", name: "Sin categoría" }] : [])];
 
   return (
@@ -268,37 +353,25 @@ function Societies({ base, go }) {
       )}
       {s && (
         <>
-          <p className="muted small">Los cambios solo afectan a los eventos nuevos.</p>
-          <h2>Categorías</h2>
-          <div className="cats">
-            {cats.map((c) => (
-              <span key={c.id} className="cat static">
-                {c.name}
-                <button className="x" onClick={() => delCat(c)} aria-label={"Quitar " + c.name}>×</button>
-              </span>
-            ))}
+          <div className="h2row">
+            <h2>Categorías</h2>
+            {cats.length > 0 && (
+              <button className="link" onClick={() => setCatEdit(!catEdit)}>{catEdit ? "Listo" : "Editar"}</button>
+            )}
           </div>
-          {cats.length === 0 && <p className="muted small">Ejemplos: Refrescos, Licores, Vinos, Cocina, Conservas.</p>}
           <div className="inline">
             <input value={cn} onChange={(e) => setCn(e.target.value)} placeholder="Nueva categoría" />
             <button className="btn" onClick={addCat}>Añadir</button>
           </div>
-
-          <h2>Productos</h2>
-          {groups.map((g) => (
-            <div key={g.id || "none"}>
-              <h3>{g.name}</h3>
-              <div className="list">
-                {prods.filter((p) => catOf(p) === g.id).map((p) => (
-                  <div key={p.id} className="row">
-                    <span><b>{p.name}</b> <span className="muted">{eur(p.price)}</span></span>
-                    <button className="link danger" onClick={() => delProd(p.id)}>Quitar</button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-          {prods.length === 0 && <p className="muted small">Aún no hay productos.</p>}
+          <div className="cats">
+            {cats.map((c) => (
+              <span key={c.id} className={"cat static" + (catEdit ? " editing" : "")}>
+                {c.name}
+                {catEdit && <button className="x" onClick={() => delCat(c)} aria-label={"Quitar " + c.name}>×</button>}
+              </span>
+            ))}
+          </div>
+          {cats.length === 0 && <p className="muted small">Ejemplos: Refrescos, Licores, Vinos, Cocina, Conservas.</p>}
 
           <h2>Añadir producto</h2>
           {cats.length > 0 && (
@@ -307,10 +380,66 @@ function Societies({ base, go }) {
             </select>
           )}
           <div className="inline">
+            <PhotoPick img={pimg} onPick={setPimg} />
             <input value={pn} onChange={(e) => setPn(e.target.value)} placeholder="Producto" />
             <input className="price" inputMode="decimal" value={pp} onChange={(e) => setPp(e.target.value)} placeholder="€" />
-            <button className="btn" onClick={addProd}>Añadir</button>
           </div>
+          <button className="btn wide" onClick={addProd}>Añadir producto</button>
+
+          <h2>Productos</h2>
+          {prods.length === 0 && <p className="muted small">Aún no hay productos.</p>}
+          {groups.map((g) => (
+            <div key={g.id || "none"}>
+              <h3>{g.name}</h3>
+              <div className="list">
+                {view.filter((p) => catOf(p) === g.id).map((p) =>
+                  ed?.id === p.id ? (
+                    <div key={p.id} className="row editbox">
+                      <div className="editgrid">
+                        <PhotoPick img={edImg} onPick={(img) => setEd({ ...ed, img })} />
+                        <div className="col">
+                          <input value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} placeholder="Nombre" />
+                          <div className="inline tight">
+                            <input className="price" inputMode="decimal" value={ed.price} onChange={(e) => setEd({ ...ed, price: e.target.value })} placeholder="€" />
+                            {cats.length > 0 && (
+                              <select value={ed.cat} onChange={(e) => setEd({ ...ed, cat: e.target.value })}>
+                                {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                              </select>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="inline tight">
+                        <button className="btn grow" onClick={saveEd}>Guardar</button>
+                        <button className="btn ghost" onClick={() => setEd(null)}>Cancelar</button>
+                      </div>
+                      <div className="inline tight spread">
+                        {edImg ? <button className="link" onClick={() => setEd({ ...ed, img: null })}>Quitar foto</button> : <span />}
+                        <button className="link danger" onClick={() => delProd(p)}>Eliminar producto</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div key={p.id} data-pid={p.id} data-cat={g.id} className={"row prodrow " + (drag?.id === p.id ? "dragging" : "")}>
+                      <button
+                        className="grip" aria-label="Arrastrar para reordenar"
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          lpRef.current = prods;
+                          setLp(prods);
+                          setDrag({ id: p.id, cat: g.id });
+                        }}
+                      >⠿</button>
+                      <span className="l">
+                        <Thumb src={photos[p.id]} name={p.name} />
+                        <span><b>{p.name}</b><span className="muted block">{eur(p.price)}</span></span>
+                      </span>
+                      <button className="link" onClick={() => startEdit(p)}>Editar</button>
+                    </div>
+                  )
+                )}
+              </div>
+            </div>
+          ))}
         </>
       )}
     </div>
@@ -319,8 +448,9 @@ function Societies({ base, go }) {
 
 /* ---------- Evento ---------- */
 function Mine({ ev, cons, members, me, closed, path }) {
-  const [who, setWho] = useState(me);
+  const who = me;
   const [cat, setCat] = useState(null);
+  const photos = usePhotos(path.slice(0, 2), ev.societyId);
   const mine = cons.filter((c) => c.memberId === who);
   const total = mine.reduce((s, c) => s + c.unitPrice, 0);
   const cs = ev.categories || [];
@@ -344,10 +474,6 @@ function Mine({ ev, cons, members, me, closed, path }) {
   };
   return (
     <>
-      <label>Apuntando a</label>
-      <select value={who} onChange={(e) => setWho(e.target.value)}>
-        {members.map((m) => <option key={m.id} value={m.id}>{m.name}{m.id === me ? " (yo)" : ""}</option>)}
-      </select>
       <div className="total">{eur(total)}</div>
       {prods.length === 0 && (
         <p className="muted">Esta sociedad no tiene productos. Añádelos en «Sociedades y precios» y crea el evento de nuevo.</p>
@@ -367,7 +493,10 @@ function Mine({ ev, cons, members, me, closed, path }) {
           const n = mine.filter((c) => c.productId === p.id).length;
           return (
             <div key={p.id} className="row prod">
-              <span><b>{p.name}</b><span className="muted small block">{eur(p.price)}</span></span>
+              <span className="l">
+                <Thumb src={photos[p.id]} name={p.name} />
+                <span><b>{p.name}</b><span className="muted small block">{eur(p.price)}</span></span>
+              </span>
               <span className="stepper">
                 <button disabled={closed || n === 0} onClick={() => sub(p)} aria-label="Quitar uno">−</button>
                 <span className="n">{n}</span>

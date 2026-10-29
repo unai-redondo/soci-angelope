@@ -3,8 +3,8 @@
   --card: #ffffff;
   --ink: #1c2a28;
   --muted: #66746f;
-  --wine: #7a1f3d;
-  --wine-dark: #5c142d;
+  --brand: #143a5c;
+  --brand-dark: #0d2840;
   --amber: #e3b04b;
   --line: #dde2dc;
   --warn: #a4331f;
@@ -24,7 +24,7 @@ body {
 
 h1, h2 { margin: 0; }
 h2 { font-size: 1.05rem; margin: 26px 0 10px; }
-.brand { font-family: Georgia, "Times New Roman", serif; font-weight: 700; letter-spacing: -0.02em; color: var(--wine); font-size: 1.7rem; }
+.brand { font-family: Georgia, "Times New Roman", serif; font-weight: 700; letter-spacing: -0.02em; color: var(--brand); font-size: 1.7rem; }
 .brand.sm { font-size: 1.45rem; color: var(--ink); }
 .brand.big { font-size: 3rem; margin: 18vh 0 8px; }
 .muted { color: var(--muted); }
@@ -44,14 +44,14 @@ input:focus, select:focus, button:focus-visible { outline: 3px solid var(--amber
 
 .btn {
   font: inherit; font-weight: 600; padding: 12px 18px; border: 0; cursor: pointer;
-  border-radius: var(--r-btn); background: var(--wine); color: #fff;
+  border-radius: var(--r-btn); background: var(--brand); color: #fff;
 }
-.btn:active { background: var(--wine-dark); }
+.btn:active { background: var(--brand-dark); }
 .btn:disabled { opacity: 0.4; cursor: default; }
-.btn.ghost { background: transparent; color: var(--wine); border: 1.5px solid var(--wine); }
+.btn.ghost { background: transparent; color: var(--brand); border: 1.5px solid var(--brand); }
 .btn.wide { width: 100%; margin-top: 18px; }
 .btn.grow { flex: 1; }
-.link { font: inherit; background: none; border: 0; color: var(--wine); padding: 6px 0; cursor: pointer; }
+.link { font: inherit; background: none; border: 0; color: var(--brand); padding: 6px 0; cursor: pointer; }
 .link.danger { color: var(--warn); }
 
 .inline { display: flex; gap: 8px; margin: 12px 0; }
@@ -70,15 +70,15 @@ input:focus, select:focus, button:focus-visible { outline: 3px solid var(--amber
 
 .checks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .check { display: flex; align-items: center; gap: 8px; margin: 0; padding: 9px 14px; border-radius: 99px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); font-size: 0.95rem; cursor: pointer; }
-.check.on { border-color: var(--wine); background: #f6e6ec; }
-.check input { width: auto; accent-color: var(--wine); margin: 0; }
+.check.on { border-color: var(--brand); background: #e4edf5; }
+.check input { width: auto; accent-color: var(--brand); margin: 0; }
 
-.total { font-family: Georgia, serif; font-size: 2.6rem; font-weight: 700; color: var(--wine); margin: 14px 0 6px; }
+.total { font-family: Georgia, serif; font-size: 2.6rem; font-weight: 700; color: var(--brand); margin: 14px 0 6px; }
 .prod { padding: 10px 12px 10px 15px; }
 .stepper { display: flex; align-items: center; gap: 4px; }
 .stepper button {
   width: 48px; height: 48px; font-size: 1.7rem; line-height: 1; border: 0; cursor: pointer;
-  border-radius: 14px; background: var(--wine); color: #fff;
+  border-radius: 14px; background: var(--brand); color: #fff;
 }
 .stepper button:first-child { background: var(--line); color: var(--ink); }
 .stepper button:disabled { opacity: 0.35; }
@@ -92,7 +92,7 @@ input:focus, select:focus, button:focus-visible { outline: 3px solid var(--amber
   background: rgba(241, 243, 239, 0.95); backdrop-filter: blur(8px); border-top: 1px solid var(--line);
 }
 .bar button { flex: 1; font: inherit; font-weight: 600; padding: 13px 0; border: 0; border-radius: var(--r-btn); background: transparent; color: var(--muted); cursor: pointer; }
-.bar button.on { background: var(--wine); color: #fff; }
+.bar button.on { background: var(--brand); color: #fff; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
@@ -101,7 +101,24 @@ input:focus, select:focus, button:focus-visible { outline: 3px solid var(--amber
 h3 { font-size: 0.95rem; margin: 16px 0 0; color: var(--muted); font-weight: 600; }
 .cats { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
 .cat { font: inherit; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 99px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
-.cat.on { background: var(--wine); border-color: var(--wine); color: #fff; }
-.cat.static { cursor: default; padding: 6px 8px 6px 14px; }
+.cat.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.cat.static { cursor: default; padding: 8px 14px; }
+.cat.static.editing { padding: 6px 8px 6px 14px; }
+.h2row { display: flex; align-items: baseline; justify-content: space-between; }
 .badge { min-width: 22px; padding: 1px 7px; border-radius: 99px; background: var(--amber); color: #3a2a05; font-size: 0.8rem; font-weight: 700; text-align: center; }
 .cat .x { border: 0; background: var(--line); color: var(--ink); width: 26px; height: 26px; border-radius: 50%; font-size: 1.1rem; line-height: 1; cursor: pointer; }
+
+.l { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+.thumb { width: 46px; height: 46px; border-radius: 12px; object-fit: cover; flex: none; background: var(--line); }
+.thumb.ph { display: grid; place-items: center; font-family: Georgia, serif; font-weight: 700; font-size: 1.2rem; color: var(--brand); background: #e4edf5; }
+.photo { flex: none; width: 52px; height: 52px; border-radius: 12px; border: 1.5px dashed var(--line); background: var(--card); display: grid; place-items: center; overflow: hidden; cursor: pointer; font-size: 0.75rem; color: var(--muted); margin: 0; }
+.photo img { width: 100%; height: 100%; object-fit: cover; }
+.grip { flex: none; border: 0; background: none; color: var(--muted); font-size: 1.4rem; padding: 6px 4px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.prodrow { gap: 8px; }
+.row.dragging { box-shadow: 0 6px 18px rgba(20, 58, 92, 0.25); border-color: var(--brand); background: #f3f7fb; }
+.editbox { flex-direction: column; align-items: stretch; gap: 10px; }
+.editgrid { display: flex; gap: 10px; align-items: flex-start; }
+.editgrid .photo { width: 72px; height: 72px; }
+.col { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.inline.tight { margin: 0; }
+.inline.spread { justify-content: space-between; }

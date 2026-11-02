@@ -122,3 +122,12 @@ h3 { font-size: 0.95rem; margin: 16px 0 0; color: var(--muted); font-weight: 600
 .col { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .inline.tight { margin: 0; }
 .inline.spread { justify-content: space-between; }
+
+.tally { background: #e4edf5; border: 1.5px solid var(--brand); border-radius: var(--r-card); padding: 12px 14px; margin: 6px 0 16px; }
+.tlabel { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brand); margin-bottom: 8px; }
+.tchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tchip { background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 6px 12px; font-size: 1rem; font-weight: 600; color: var(--ink); }
+.tchip b { color: var(--brand); }
+.row.me { background: #e4edf5; border: 2px solid var(--brand); }
+.row.me .amount { color: var(--brand); font-size: 1.3rem; }
+.youtag { margin-left: 8px; padding: 2px 9px; border-radius: 99px; background: var(--brand); color: #fff; font-size: 0.75rem; font-weight: 700; vertical-align: middle; }

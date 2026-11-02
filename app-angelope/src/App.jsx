@@ -477,6 +477,17 @@ function Mine({ ev, cons, members, me, closed, path }) {
   return (
     <>
       <div className="total">{eur(total)}</div>
+      {mine.length > 0 && (
+        <div className="tally">
+          <div className="tchips">
+            {prods.filter((p) => mine.some((c) => c.productId === p.id)).map((p) => (
+              <span key={p.id} className="tchip">
+                <b>{mine.filter((c) => c.productId === p.id).length}×</b> {p.name}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
       {prods.length === 0 && (
         <p className="muted">Esta sociedad no tiene productos. Añádelos en «Sociedades y precios» y crea el evento de nuevo.</p>
       )}
@@ -508,15 +519,6 @@ function Mine({ ev, cons, members, me, closed, path }) {
           );
         })}
       </div>
-      {mine.length > 0 && (
-        <>
-          <h2>Lo apuntado</h2>
-          <p className="muted small">
-            {prods.filter((p) => mine.some((c) => c.productId === p.id))
-              .map((p) => mine.filter((c) => c.productId === p.id).length + " × " + p.name).join(" · ")}
-          </p>
-        </>
-      )}
     </>
   );
 }
@@ -571,10 +573,13 @@ function General({ ev, exps, members, closed, path }) {
   );
 }
 
-function Summary({ ev, cons, exps, members, admin, closed, path }) {
+function Summary({ ev, cons, exps, members, me, admin, closed, path }) {
   const { rows, diff } = settle(ev, cons, exps);
   const [inv, setInv] = useState(ev.invoiceTotal ? String(ev.invoiceTotal) : "");
   const name = (id) => members.find((m) => m.id === id)?.name || "?";
+  const sorted = [...rows].sort(
+    (a, b) => (b.id === me) - (a.id === me) || name(a.id).localeCompare(name(b.id), "es", { sensitivity: "base" })
+  );
   const evRef = doc(db, ...path);
   const saveInv = () => {
     const v = inv.trim() === "" ? 0 : num(inv);
@@ -591,10 +596,10 @@ function Summary({ ev, cons, exps, members, admin, closed, path }) {
   return (
     <>
       <div className="list">
-        {rows.map((r) => (
-          <div key={r.id} className="row sum">
+        {sorted.map((r) => (
+          <div key={r.id} className={"row sum" + (r.id === me ? " me" : "")}>
             <span>
-              <b>{name(r.id)}</b>
+              <b>{name(r.id)}</b>{r.id === me && <span className="youtag">Tú</span>}
               <span className="muted small block">
                 Consumos {eur(r.indiv)} · Generales {eur(r.gen)}{r.extra > 0 ? " · Sin apuntar " + eur(r.extra) : ""}
               </span>
@@ -658,7 +663,7 @@ function EventView({ base, id, me, members, go }) {
       {closed && <p className="banner">Evento cerrado. Ya no se pueden apuntar consumiciones.</p>}
       {tab === "mine" && <Mine ev={ev} cons={cons} members={members} me={me} closed={closed} path={path} />}
       {tab === "gen" && <General ev={ev} exps={exps} members={members} closed={closed} path={path} />}
-      {tab === "sum" && <Summary ev={ev} cons={cons} exps={exps} members={members} admin={admin} closed={closed} path={path} />}
+      {tab === "sum" && <Summary ev={ev} cons={cons} exps={exps} members={members} me={me} admin={admin} closed={closed} path={path} />}
       <nav className="bar">
         {tabs.map(([k, l]) => (
           <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>

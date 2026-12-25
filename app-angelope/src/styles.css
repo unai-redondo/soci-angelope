@@ -131,3 +131,15 @@ h3 { font-size: 0.95rem; margin: 16px 0 0; color: var(--muted); font-weight: 600
 .row.me { background: #e4edf5; border: 2px solid var(--brand); }
 .row.me .amount { color: var(--brand); font-size: 1.3rem; }
 .youtag { margin-left: 8px; padding: 2px 9px; border-radius: 99px; background: var(--brand); color: #fff; font-size: 0.75rem; font-weight: 700; vertical-align: middle; }
+
+.evwrap { display: flex; flex-direction: column; }
+.row.ev { padding: 0; gap: 0; }
+.evmain { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.dots { flex: none; width: 48px; align-self: stretch; border: 0; border-left: 1px solid var(--line); background: none; font-size: 1.5rem; color: var(--muted); cursor: pointer; border-radius: 0 var(--r-card) var(--r-card) 0; }
+.menu { display: flex; gap: 18px; align-items: center; padding: 6px 15px 2px; }
+.menu .inline { flex: 1; }
+.row.acc { font-size: 1.05rem; }
+.row.acc .amount { font-size: 1.4rem; color: var(--brand); }
+
+.list.cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.list.cols2 .row { min-width: 0; overflow-wrap: anywhere; }

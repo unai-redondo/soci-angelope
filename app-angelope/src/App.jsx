@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { db, ready } from "./firebase";
 import {
-  collection, doc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp,
+  collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDocs, writeBatch, onSnapshot, serverTimestamp,
 } from "firebase/firestore";
 import { eur, settle, uid, today, num, withTimeout, fileToThumb, moveTo } from "./lib";
 
@@ -78,6 +78,11 @@ function Login({ onDone }) {
   const [step, setStep] = useState(localStorage.getItem("code") ? 1 : 0);
   const [name, setName] = useState("");
   const members = [...useCol(step ? ["groups", code, "members"] : null)].sort(byName);
+  const evs = useCol(step ? ["groups", code, "events"] : null);
+  const guests = evs
+    .filter((e) => e.status === "open")
+    .flatMap((e) => (e.guests || []).map((g) => ({ ...g, ev: e.title })))
+    .sort(byName);
 
   const pick = (id) => {
     localStorage.setItem("code", code);
@@ -113,11 +118,23 @@ function Login({ onDone }) {
   return (
     <div className="page login">
       <h1 className="brand">¿Quién eres?</h1>
-      <div className="list">
+      <div className="list cols2">
         {members.map((m) => (
           <button key={m.id} className="row tap" onClick={() => pick(m.id)}>{m.name}</button>
         ))}
       </div>
+      {guests.length > 0 && (
+        <>
+          <h3>Invitados de eventos abiertos</h3>
+          <div className="list">
+            {guests.map((g) => (
+              <button key={g.id} className="row tap" onClick={() => pick(g.id)}>
+                {g.name}<span className="muted small">{g.ev}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {members.length === 0 && <p className="muted">Aún no hay nadie en este grupo. Añade tu nombre abajo.</p>}
       <div className="inline">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Mi nombre" />
@@ -129,35 +146,88 @@ function Login({ onDone }) {
 }
 
 /* ---------- Inicio ---------- */
+async function deleteEvent(base, id) {
+  const path = [...base, "events", id];
+  for (const sub of ["consumptions", "expenses"]) {
+    const snap = await getDocs(collection(db, ...path, sub));
+    for (let i = 0; i < snap.docs.length; i += 400) {
+      const b = writeBatch(db);
+      snap.docs.slice(i, i + 400).forEach((d) => b.delete(d.ref));
+      await b.commit();
+    }
+  }
+  await deleteDoc(doc(db, ...path));
+}
+
 function Home({ base, members, go, me, logout }) {
   const made = (e) => e.createdAt?.toMillis?.() ?? Date.now();
   const evs = [...useCol([...base, "events"])].sort(
     (a, b) => (b.status === "open") - (a.status === "open") || (b.date || "").localeCompare(a.date || "") || made(b) - made(a)
   );
-  const mine = members.find((m) => m.id === me)?.name;
+  const [menu, setMenu] = useState(null);
+  const [ren, setRen] = useState(null);
+  const isGuest = members.length > 0 && !members.some((m) => m.id === me);
+  const myName = members.find((m) => m.id === me)?.name || evs.flatMap((e) => e.guests || []).find((g) => g.id === me)?.name;
+  const shownEvs = isGuest ? evs.filter((e) => (e.guests || []).some((g) => g.id === me)) : evs;
+  const saveRen = async () => {
+    const t = ren.title.trim();
+    if (!t) return;
+    try {
+      await updateDoc(doc(db, ...base, "events", ren.id), { title: t });
+      setRen(null); setMenu(null);
+    } catch (e) { log(e); }
+  };
+  const remove = async (e) => {
+    if (!window.confirm("¿Eliminar «" + e.title + "»? Se borrarán también sus consumiciones y gastos. No se puede deshacer.")) return;
+    try { await deleteEvent(base, e.id); setMenu(null); } catch (x) { log(x); }
+  };
   return (
     <div className="page">
       <header className="top">
         <h1 className="brand">Angelope</h1>
-        <button className="link" onClick={logout}>{mine} · cambiar</button>
+        <button className="link" onClick={logout}>{myName} · cambiar</button>
       </header>
-      <div className="inline">
-        <button className="btn grow" onClick={() => go({ n: "new" })}>Nuevo evento</button>
-        <button className="btn ghost" onClick={() => go({ n: "soc" })}>Sociedades y precios</button>
-      </div>
+      {!isGuest && (
+        <div className="inline">
+          <button className="btn grow" onClick={() => go({ n: "new" })}>Nuevo evento</button>
+          <button className="btn ghost" onClick={() => go({ n: "soc" })}>Sociedades y precios</button>
+        </div>
+      )}
       <h2>Eventos</h2>
-      {evs.length === 0 && <p className="muted">Todavía no hay eventos. Crea el primero con «Nuevo evento».</p>}
+      {shownEvs.length === 0 && <p className="muted">Todavía no hay eventos. Crea el primero con «Nuevo evento».</p>}
       <div className="list">
-        {evs.map((e) => (
-          <button key={e.id} className="row tap ev" onClick={() => go({ n: "ev", id: e.id })}>
-            <span>
-              <b>{e.title}</b>
-              <span className="muted small block">{e.date} · {e.societyName}</span>
-            </span>
-            <span className={"chip " + (e.status === "open" ? "on" : "")}>
-              {e.status === "open" ? "Abierto" : "Cerrado"}
-            </span>
-          </button>
+        {shownEvs.map((e) => (
+          <div key={e.id} className="evwrap">
+            <div className="row ev">
+              <button className="evmain" onClick={() => go({ n: "ev", id: e.id })}>
+                <span>
+                  <b>{e.title}</b>
+                  <span className="muted small block">{e.date} · {e.societyName}</span>
+                </span>
+                <span className={"chip " + (e.status === "open" ? "on" : "")}>
+                  {e.status === "open" ? "Abierto" : "Cerrado"}
+                </span>
+              </button>
+              {e.adminId === me && (
+                <button className="dots" aria-label="Opciones del evento" onClick={() => { setRen(null); setMenu(menu === e.id ? null : e.id); }}>⋮</button>
+              )}
+            </div>
+            {menu === e.id && e.adminId === me && (
+              <div className="menu">
+                {ren?.id === e.id ? (
+                  <div className="inline tight">
+                    <input value={ren.title} onChange={(x) => setRen({ ...ren, title: x.target.value })} />
+                    <button className="btn" onClick={saveRen}>Guardar</button>
+                  </div>
+                ) : (
+                  <>
+                    <button className="link" onClick={() => setRen({ id: e.id, title: e.title })}>Cambiar nombre</button>
+                    <button className="link danger" onClick={() => remove(e)}>Eliminar evento</button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         ))}
       </div>
     </div>
@@ -172,15 +242,17 @@ function NewEvent({ base, members, me, go }) {
   const [soc, setSoc] = useState("");
   const [att, setAtt] = useState(null);
   const [guest, setGuest] = useState("");
+  const [guests, setGuests] = useState([]);
   const sel = att || members.map((m) => m.id);
   const toggle = (id) => setAtt(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
   const socId = soc || socs[0]?.id;
 
-  const addGuest = async () => {
+  const addGuest = () => {
     const n = guest.trim();
     if (!n) return;
-    const r = await addDoc(collection(db, ...base, "members"), { name: n });
-    setAtt([...sel, r.id]);
+    const g = { id: uid(), name: n };
+    setGuests([...guests, g]);
+    setAtt([...sel, g.id]);
     setGuest("");
   };
   const create = async () => {
@@ -188,7 +260,7 @@ function NewEvent({ base, members, me, go }) {
     if (!title.trim() || !s) return;
     const r = await addDoc(collection(db, ...base, "events"), {
       title: title.trim(), date, societyId: s.id, societyName: s.name,
-      products: s.products || [], categories: s.categories || [], attendees: sel, adminId: me,
+      products: s.products || [], categories: s.categories || [], attendees: sel, guests: guests.filter((g) => sel.includes(g.id)), adminId: me,
       status: "open", invoiceTotal: 0, createdAt: serverTimestamp(),
     });
     go({ n: "ev", id: r.id });
@@ -221,9 +293,15 @@ function NewEvent({ base, members, me, go }) {
             {m.name}
           </label>
         ))}
+        {guests.map((g) => (
+          <label key={g.id} className={"check " + (sel.includes(g.id) ? "on" : "")}>
+            <input type="checkbox" checked={sel.includes(g.id)} onChange={() => toggle(g.id)} />
+            {g.name} <span className="muted small">invitado</span>
+          </label>
+        ))}
       </div>
       <div className="inline">
-        <input value={guest} onChange={(e) => setGuest(e.target.value)} placeholder="Añadir persona nueva" />
+        <input value={guest} onChange={(e) => setGuest(e.target.value)} placeholder="Añadir invitado (solo este evento)" />
         <button className="btn ghost" onClick={addGuest}>Añadir</button>
       </div>
       <button className="btn wide" disabled={!title.trim() || !socId} onClick={create}>Crear evento</button>
@@ -479,6 +557,7 @@ function Mine({ ev, cons, members, me, closed, path }) {
       <div className="total">{eur(total)}</div>
       {mine.length > 0 && (
         <div className="tally">
+          <div className="tlabel">Lo apuntado</div>
           <div className="tchips">
             {prods.filter((p) => mine.some((c) => c.productId === p.id)).map((p) => (
               <span key={p.id} className="tchip">
@@ -631,12 +710,41 @@ function Summary({ ev, cons, exps, members, me, admin, closed, path }) {
           <label>Pasar la administración a</label>
           <select value="" onChange={(e) => transfer(e.target.value)}>
             <option value="">Elegir persona…</option>
-            {members.filter((m) => m.id !== ev.adminId).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            {members.filter((m) => m.id !== ev.adminId && !m.guest).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
         </>
       ) : (
         <p className="muted small">Solo el administrador puede cerrar el evento.</p>
       )}
+    </>
+  );
+}
+
+function Account({ ev, cons }) {
+  const cs = ev.categories || [];
+  const prods = ev.products || [];
+  const pcOf = (p) => (cs.some((c) => c.id === p.categoryId) ? p.categoryId : "");
+  const groups = [...cs, ...(prods.some((p) => pcOf(p) === "") ? [{ id: "", name: "Otros" }] : [])];
+  const qty = (id) => cons.filter((c) => c.productId === id).length;
+  const blocks = groups
+    .map((g) => ({ g, items: prods.filter((p) => pcOf(p) === g.id && qty(p.id) > 0) }))
+    .filter((b) => b.items.length > 0);
+  return (
+    <>
+      {blocks.length === 0 && <p className="muted">Aún no hay consumiciones apuntadas.</p>}
+      {blocks.map((b) => (
+        <div key={b.g.id || "otros"}>
+          <h3>{b.g.name}</h3>
+          <div className="list">
+            {b.items.map((p) => (
+              <div key={p.id} className="row acc">
+                <b>{p.name}</b>
+                <span className="amount">{qty(p.id)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
     </>
   );
 }
@@ -650,7 +758,9 @@ function EventView({ base, id, me, members, go }) {
   if (!ev) return <p className="center">Cargando…</p>;
   const closed = ev.status === "closed";
   const admin = ev.adminId === me;
-  const tabs = [["mine", "Consumos"], ["gen", "Generales"], ["sum", "Resumen"]];
+  const all = [...members, ...(ev.guests || []).map((g) => ({ ...g, guest: true }))];
+  const tabs = [["mine", "Consumos"], ["gen", "Generales"], ["sum", "Resumen"], ...(admin ? [["acc", "Cuenta"]] : [])];
+  const tabEff = tab === "acc" && !admin ? "mine" : tab;
 
   return (
     <div className="page withbar">
@@ -661,12 +771,13 @@ function EventView({ base, id, me, members, go }) {
       <h1 className="brand sm">{ev.title}</h1>
       <p className="muted small">{ev.date} · {ev.societyName}</p>
       {closed && <p className="banner">Evento cerrado. Ya no se pueden apuntar consumiciones.</p>}
-      {tab === "mine" && <Mine ev={ev} cons={cons} members={members} me={me} closed={closed} path={path} />}
-      {tab === "gen" && <General ev={ev} exps={exps} members={members} closed={closed} path={path} />}
-      {tab === "sum" && <Summary ev={ev} cons={cons} exps={exps} members={members} me={me} admin={admin} closed={closed} path={path} />}
+      {tabEff === "mine" && <Mine ev={ev} cons={cons} members={all} me={me} closed={closed} path={path} />}
+      {tabEff === "gen" && <General ev={ev} exps={exps} members={all} closed={closed} path={path} />}
+      {tabEff === "sum" && <Summary ev={ev} cons={cons} exps={exps} members={all} me={me} admin={admin} closed={closed} path={path} />}
+      {tabEff === "acc" && <Account ev={ev} cons={cons} />}
       <nav className="bar">
         {tabs.map(([k, l]) => (
-          <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
+          <button key={k} className={tabEff === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>
         ))}
       </nav>
     </div>
